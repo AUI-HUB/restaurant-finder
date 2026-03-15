@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Where should I eat?</title>
+  <link rel="preconnect" href="https://maps.googleapis.com" />
+  <link rel="preconnect" href="https://maps.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyAqD_V8vn8B4cuVSttbMsP1hPbTmHbnB6Y&libraries=places,geometry&callback=initGoogle&loading=async" async defer></script>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #F7F4EF; --surface: #FFFFFF; --accent: #C8783A; --accent-light: #F5EBE0;
+      --accent-dark: #8C4E1E; --text: #1A1612; --muted: #7A6E65;
+      --border: #E3DDD6; --radius: 12px; --pill: 24px;
+    }
+    body { font-family: 'DM Sans', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+
+    /* Header */
+    header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 1.5rem 2rem 1.1rem; position: sticky; top: 0; z-index: 100; }
+    header h1 { font-family: 'Playfair Display', serif; font-size: 1.8rem; font-weight: 600; letter-spacing: -0.02em; }
+    header p { font-size: 13px; color: var(--muted); margin-top: 3px; font-weight: 300; }
+
+    /* Layout */
+    .container { max-width: 720px; margin: 0 auto; padding: 1.75rem 1.5rem 5rem; }
+    .section { margin-bottom: 1.5rem; }
+    .label { font-size: 10px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-bottom: 9px; }
+
+    /* Location */
+    .loc-row { display: flex; gap: 8px; }
+    .loc-row input { flex: 1; height: 42px; padding: 0 14px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); font-family: 'DM Sans', sans-serif; font-size: 14px; color: var(--text); outline: none; transition: border-color 0.15s; }
+    .loc-row input:focus { border-color: var(--accent); }
+    .loc-row input::placeholder { color: var(--muted); }
+    .geo-btn { height: 42px; padding: 0 14px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); font-family: 'DM Sans', sans-serif; font-size: 13px; color: var(--muted); cursor: pointer; white-space: nowrap; transition: all 0.15s; }
+    .geo-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* Chips */
+    .chips { display: flex; flex-wrap: wrap; gap: 7px; }
+    .chip { padding: 6px 14px; border-radius: var(--pill); border: 1px solid var(--border); background: var(--surface); font-family: 'DM Sans', sans-serif; font-size: 13px; color: var(--muted); cursor: pointer; user-select: none; transition: all 0.15s; }
+    .chip:hover { border-color: var(--accent); color: var(--accent); }
+    .chip.sel { background: var(--accent-light); border-color: var(--accent); color: var(--accent-dark); font-weight: 500; }
+    .chip.toggle-chip { display: flex; align-items: center; gap: 5px; }
+    .chip.toggle-chip.sel { background: #EAF4E8; border-color: #2D6A2D; color: #2D6A2D; }
+
+    /* Toggle row */
+    .toggle-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+    /* Find button */
+    .find-btn { width: 100%; height: 50px; margin-top: 0.5rem; border-radius: var(--radius); border: none; background: var(--accent); color: #fff; font-family: 'Playfair Display', serif; font-size: 17px; font-weight: 600; cursor: pointer; transition: background 0.15s, transform 0.1s; }
+    .find-btn:hover:not(:disabled) { background: var(--accent-dark); }
+    .find-btn:active:not(:disabled) { transform: scale(0.99); }
+    .find-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Status */
+    .status { text-align: center; font-size: 13px; color: var(--muted); margin-top: 1rem; min-height: 18px; }
+
+    /* View toggle */
+    .view-toggle { display: none; justify-content: center; gap: 6px; margin-top: 1.25rem; }
+    .view-toggle.visible { display: flex; }
+    .view-btn { padding: 6px 16px; border-radius: var(--pill); border: 1px solid var(--border); background: var(--surface); font-size: 13px; color: var(--muted); cursor: pointer; transition: all 0.15s; }
+    .view-btn.active { background: var(--accent-light); border-color: var(--accent); color: var(--accent-dark); font-weight: 500; }
+
+    /* Map */
+    #map-view { display: none; margin-top: 1.25rem; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--border); height: 380px; }
+    #map-view.visible { display: block; }
+    #map-hidden { display: none; height: 1px; }
+
+    /* Results */
+    .results { margin-top: 1.25rem; display: flex; flex-direction: column; gap: 12px; }
+
+    /* Card */
+    .card { background: var(--surface); border-radius: var(--radius); border: 1px solid var(--border); overflow: hidden; display: flex; flex-direction: column; animation: fadeUp 0.25s ease both; transition: border-color 0.15s; }
+    .card:hover { border-color: var(--accent); }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* Card photo */
+    .card-photo { width: 100%; height: 160px; object-fit: cover; background: var(--bg); display: block; }
+    .card-photo-placeholder { width: 100%; height: 160px; background: var(--accent-light); display: flex; align-items: center; justify-content: center; font-size: 32px; color: var(--accent); }
+
+    /* Card body */
+    .card-inner { padding: 1rem 1.1rem; display: flex; gap: 10px; }
+    .card-num { font-family: 'Playfair Display', serif; font-size: 18px; font-weight: 600; color: var(--accent); min-width: 22px; margin-top: 2px; }
+    .card-body { flex: 1; min-width: 0; }
+    .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .card-name { font-family: 'Playfair Display', serif; font-size: 16px; font-weight: 600; color: var(--text); margin-bottom: 2px; }
+    .card-addr { font-size: 12px; color: var(--muted); font-weight: 300; margin-bottom: 8px; }
+    .card-distance { font-size: 11px; color: var(--muted); white-space: nowrap; margin-top: 3px; }
+
+    /* Tags */
+    .tags { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 8px; }
+    .tag { font-size: 11px; font-weight: 500; padding: 2px 9px; border-radius: 8px; }
+    .tag-default { background: var(--accent-light); color: var(--accent-dark); }
+    .tag-green { background: #EAF4E8; color: #2D6A2D; }
+    .tag-red { background: #FDECEA; color: #9B2B2B; }
+    .tag-gray { background: #F1EFE8; color: #5F5E5A; }
+
+    /* Card actions */
+    .card-actions { display: flex; align-items: center; gap: 10px; }
+    .maps-link { font-size: 12px; font-weight: 500; color: var(--accent); text-decoration: none; }
+    .maps-link:hover { color: var(--accent-dark); text-decoration: underline; }
+    .fav-btn { margin-left: auto; background: none; border: none; cursor: pointer; font-size: 18px; line-height: 1; padding: 2px 4px; border-radius: 6px; transition: transform 0.15s; color: var(--border); }
+    .fav-btn:hover { transform: scale(1.2); }
+    .fav-btn.active { color: #e05c5c; }
+
+    /* Favorites panel */
+    .fav-section { margin-top: 2rem; display: none; }
+    .fav-section.visible { display: block; }
+    .fav-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .fav-header span { font-size: 12px; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; }
+    .clear-fav { font-size: 12px; color: var(--muted); background: none; border: none; cursor: pointer; text-decoration: underline; }
+    .fav-list { display: flex; flex-direction: column; gap: 8px; }
+    .fav-item { background: var(--surface); border-radius: var(--radius); border: 1px solid var(--border); padding: 0.75rem 1rem; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .fav-item-name { font-size: 14px; font-weight: 500; color: var(--text); }
+    .fav-item-addr { font-size: 12px; color: var(--muted); }
+    .fav-remove { background: none; border: none; cursor: pointer; font-size: 16px; color: var(--muted); }
+    .fav-remove:hover { color: #e05c5c; }
+
+    .note { font-size: 11px; color: var(--muted); text-align: center; margin-top: 3rem; line-height: 1.6; }
+    @media (max-width: 480px) { header { padding: 1rem; } header h1 { font-size: 1.4rem; } .container { padding: 1.25rem 1rem 4rem; } }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Where should I eat?</h1>
+  <p>Real restaurants, matched to your vibe</p>
+</header>
+
+<div class="container">
+
+  <div class="section">
+    <div class="label">Your location</div>
+    <div class="loc-row">
+      <input type="text" id="loc-input" placeholder="e.g. New York, NY" />
+      <button class="geo-btn" id="geo-btn" onclick="useGeo()">Use my location</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="label">What's your mood?</div>
+    <div class="chips">
+      <div class="chip sel" data-group="mood" data-val="cozy">Cozy</div>
+      <div class="chip" data-group="mood" data-val="adventurous">Adventurous</div>
+      <div class="chip" data-group="mood" data-val="quick">Quick bite</div>
+      <div class="chip" data-group="mood" data-val="fancy">Treat yourself</div>
+      <div class="chip" data-group="mood" data-val="social">Social</div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="label">Cuisine vibe?</div>
+    <div class="chips">
+      <div class="chip sel" data-group="cuisine" data-val="">Anything</div>
+      <div class="chip" data-group="cuisine" data-val="asian">Asian</div>
+      <div class="chip" data-group="cuisine" data-val="chinese">Chinese</div>
+      <div class="chip" data-group="cuisine" data-val="japanese">Japanese</div>
+      <div class="chip" data-group="cuisine" data-val="korean">Korean</div>
+      <div class="chip" data-group="cuisine" data-val="thai">Thai</div>
+      <div class="chip" data-group="cuisine" data-val="mexican">Mexican</div>
+      <div class="chip" data-group="cuisine" data-val="italian">Italian</div>
+      <div class="chip" data-group="cuisine" data-val="french">French</div>
+      <div class="chip" data-group="cuisine" data-val="american">American</div>
+      <div class="chip" data-group="cuisine" data-val="mediterranean">Mediterranean</div>
+      <div class="chip" data-group="cuisine" data-val="indian">Indian</div>
+      <div class="chip" data-group="cuisine" data-val="middle eastern">Middle Eastern</div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="label">Budget?</div>
+    <div class="chips">
+      <div class="chip" data-group="budget" data-val="1">$ Cheap</div>
+      <div class="chip sel" data-group="budget" data-val="2">$$ Mid</div>
+      <div class="chip" data-group="budget" data-val="3">$$$ Splurge</div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="label">Party size?</div>
+    <div class="chips">
+      <div class="chip sel" data-group="size" data-val="solo">Solo</div>
+      <div class="chip" data-group="size" data-val="duo">Date / duo</div>
+      <div class="chip" data-group="size" data-val="group">Group</div>
+      <div class="chip" data-group="size" data-val="family">Family</div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="label">Options</div>
+    <div class="toggle-row">
+      <div class="chip toggle-chip" id="open-now-chip" onclick="toggleOpenNow()">
+        <span id="open-now-dot" style="width:8px;height:8px;border-radius:50%;background:var(--border);display:inline-block;"></span>
+        Open now only
+      </div>
+      <div class="chip toggle-chip" id="distance-chip" onclick="toggleDistance()">
+        <span id="distance-dot" style="width:8px;height:8px;border-radius:50%;background:var(--border);display:inline-block;"></span>
+        Sort by distance
+      </div>
+    </div>
+  </div>
+
+  <button class="find-btn" id="find-btn" onclick="findPlaces()" disabled>Loading maps...</button>
+  <div class="status" id="status"></div>
+
+  <div class="view-toggle" id="view-toggle">
+    <button class="view-btn active" id="list-btn" onclick="switchView('list')">List</button>
+    <button class="view-btn" id="map-btn" onclick="switchView('map')">Map</button>
+  </div>
+
+  <div id="map-view"></div>
+  <div class="results" id="results"></div>
+  <div id="map-hidden"></div>
+
+  <!-- Favorites -->
+  <div class="fav-section" id="fav-section">
+    <div class="fav-header">
+      <span>Saved favorites</span>
+      <button class="clear-fav" onclick="clearFavorites()">Clear all</button>
+    </div>
+    <div class="fav-list" id="fav-list"></div>
+  </div>
+
+  <p class="note">Powered by Google Places API &middot; Real restaurants near you</p>
+</div>
+
+<script>
+  const API_KEY = 'AIzaSyAqD_V8vn8B4cuVSttbMsP1hPbTmHbnB6Y';
+  const PRICE_MAP = { 0: '$', 1: '$', 2: '$$', 3: '$$$', 4: '$$$$' };
+  const MOOD_KW = { cozy: 'cozy', adventurous: 'exotic unique', quick: 'fast casual', fancy: 'fine dining', social: 'bar lively' };
+  const SKIP_TYPES = new Set(['restaurant','food','point_of_interest','establishment','store']);
+
+  const state = { mood: 'cozy', cuisine: '', budget: '2', size: 'solo', lat: null, lng: null, openNow: false, sortDistance: false };
+  let placesService = null, geocoder = null, displayMap = null, markers = [], ready = false;
+  let favorites = JSON.parse(localStorage.getItem('restaurant-favs') || '[]');
+  let currentResults = [];
+  let userLatLng = null;
+
+  // Chip selection
+  document.querySelectorAll('.chip:not(.toggle-chip)').forEach(c => {
+    c.addEventListener('click', () => {
+      document.querySelectorAll('[data-group="' + c.dataset.group + '"]').forEach(x => x.classList.remove('sel'));
+      c.classList.add('sel');
+      state[c.dataset.group] = c.dataset.val;
+    });
+  });
+
+  function toggleOpenNow() {
+    state.openNow = !state.openNow;
+    const chip = document.getElementById('open-now-chip');
+    const dot = document.getElementById('open-now-dot');
+    chip.classList.toggle('sel', state.openNow);
+    dot.style.background = state.openNow ? '#2D6A2D' : 'var(--border)';
+  }
+
+  function toggleDistance() {
+    state.sortDistance = !state.sortDistance;
+    const chip = document.getElementById('distance-chip');
+    const dot = document.getElementById('distance-dot');
+    chip.classList.toggle('sel', state.sortDistance);
+    dot.style.background = state.sortDistance ? 'var(--accent)' : 'var(--border)';
+  }
+
+  function useGeo() {
+    const btn = document.getElementById('geo-btn');
+    btn.textContent = 'Locating...';
+    btn.disabled = true;
+    navigator.geolocation.getCurrentPosition(pos => {
+      state.lat = pos.coords.latitude;
+      state.lng = pos.coords.longitude;
+      userLatLng = new google.maps.LatLng(state.lat, state.lng);
+      document.getElementById('loc-input').value = 'Current location detected';
+      btn.textContent = 'Located!';
+      btn.disabled = false;
+    }, () => {
+      btn.textContent = 'Use my location';
+      btn.disabled = false;
+      setStatus('Location blocked. Please type your city instead.');
+    });
+  }
+
+  window.initGoogle = function () {
+    const hidden = document.getElementById('map-hidden');
+    const hiddenMap = new google.maps.Map(hidden, { center: { lat: 40.71, lng: -74.0 }, zoom: 12 });
+    placesService = new google.maps.places.PlacesService(hiddenMap);
+    geocoder = new google.maps.Geocoder();
+    ready = true;
+    const btn = document.getElementById('find-btn');
+    btn.disabled = false;
+    btn.textContent = 'Find my spot';
+    renderFavorites();
+  };
+
+  function setStatus(msg) { document.getElementById('status').textContent = msg; }
+
+  function getDistanceKm(lat1, lng1, lat2, lng2) {
+    const R = 6371;
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLng = (lng2 - lng1) * Math.PI / 180;
+    const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+              Math.cos(lat1 * Math.PI/180) * Math.cos(lat2 * Math.PI/180) *
+              Math.sin(dLng/2) * Math.sin(dLng/2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  }
+
+  function formatDistance(km) {
+    if (km < 1) return Math.round(km * 1000) + 'm away';
+    return km.toFixed(1) + 'km away';
+  }
+
+  async function findPlaces() {
+    if (!ready) { setStatus('Maps still loading, please wait.'); return; }
+    const locInput = document.getElementById('loc-input').value.trim();
+    const hasGeo = state.lat && state.lng;
+    if (!locInput && !hasGeo) { setStatus('Please enter a location or use current location.'); return; }
+
+    const btn = document.getElementById('find-btn');
+    btn.disabled = true;
+    btn.textContent = 'Searching...';
+    setStatus('Finding restaurants near you...');
+    document.getElementById('results').innerHTML = '';
+    document.getElementById('view-toggle').classList.remove('visible');
+    document.getElementById('map-view').classList.remove('visible');
+    clearMarkers();
+
+    try {
+      let location;
+      if (hasGeo && (!locInput || locInput === 'Current location detected')) {
+        location = new google.maps.LatLng(state.lat, state.lng);
+        userLatLng = location;
+      } else {
+        location = await new Promise((res, rej) => {
+          geocoder.geocode({ address: locInput }, (results, status) => {
+            status === 'OK' && results[0] ? res(results[0].geometry.location) : rej(new Error('Location not found: "' + locInput + '"'));
+          });
+        });
+        userLatLng = location;
+      }
+
+      const keyword = state.cuisine || MOOD_KW[state.mood] || 'restaurant';
+      const searchReq = { location, radius: 5000, type: 'restaurant', keyword };
+      if (state.openNow) searchReq.openNow = true;
+
+      const raw = await Promise.race([
+        new Promise((res, rej) => {
+          placesService.nearbySearch(searchReq, (results, status) => {
+            const S = google.maps.places.PlacesServiceStatus;
+            if (status === S.OK) res(results.slice(0, 20));
+            else if (status === S.ZERO_RESULTS) res([]);
+            else rej(new Error('Google Places error: ' + status));
+          });
+        }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('Timed out — check Places API is enabled in Google Cloud Console')), 8000))
+      ]);
+
+      // Filter by budget
+      const budget = parseInt(state.budget);
+      let filtered = raw.filter(p => p.price_level === undefined || p.price_level === budget);
+      if (filtered.length < 3) filtered = raw;
+
+      // Filter open now
+      let results = state.openNow
+        ? filtered.filter(p => p.opening_hours && p.opening_hours.isOpen())
+        : filtered;
+
+      // Sort by distance
+      if (state.sortDistance && userLatLng) {
+        results = results.map(p => ({
+          ...p,
+          _dist: getDistanceKm(userLatLng.lat(), userLatLng.lng(), p.geometry.location.lat(), p.geometry.location.lng())
+        })).sort((a, b) => a._dist - b._dist);
+      }
+
+      results = results.slice(0, 6);
+
+      if (results.length === 0) {
+        setStatus('No results found. Try loosening your filters.');
+        btn.disabled = false; btn.textContent = 'Find my spot'; return;
+      }
+
+      currentResults = results;
+      setStatus(results.length + ' spots near you');
+      renderCards(results);
+      renderMapView(results, location);
+      document.getElementById('view-toggle').classList.add('visible');
+
+    } catch (err) {
+      setStatus('Error: ' + err.message);
+    }
+
+    btn.disabled = false;
+    btn.textContent = 'Find my spot';
+  }
+
+  function renderCards(results) {
+    const container = document.getElementById('results');
+    container.innerHTML = '';
+    results.forEach((p, i) => {
+      const mapsUrl = 'https://www.google.com/maps/place/?q=place_id:' + p.place_id;
+      const isOpen = p.opening_hours ? p.opening_hours.isOpen() : null;
+      const price = PRICE_MAP[p.price_level] || '';
+      const rating = p.rating ? p.rating.toFixed(1) : null;
+      const reviews = p.user_ratings_total ? '(' + p.user_ratings_total.toLocaleString() + ')' : '';
+      const typeTag = (p.types || []).find(t => !SKIP_TYPES.has(t));
+      const dist = p._dist ? formatDistance(p._dist) : null;
+      const isFav = favorites.some(f => f.place_id === p.place_id);
+
+      // Photo
+      let photoHtml = '<div class="card-photo-placeholder">🍽</div>';
+      if (p.photos && p.photos.length > 0) {
+        const photoUrl = p.photos[0].getUrl({ maxWidth: 720, maxHeight: 180 });
+        photoHtml = '<img class="card-photo" src="' + photoUrl + '" alt="' + p.name + '" loading="lazy" />';
+      }
+
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.style.animationDelay = (i * 0.07) + 's';
+      card.innerHTML =
+        photoHtml +
+        '<div class="card-inner">' +
+          '<div class="card-num">' + (i + 1) + '</div>' +
+          '<div class="card-body">' +
+            '<div class="card-top">' +
+              '<div>' +
+                '<div class="card-name">' + p.name + '</div>' +
+                '<div class="card-addr">' + (p.vicinity || '') + '</div>' +
+              '</div>' +
+              (dist ? '<div class="card-distance">' + dist + '</div>' : '') +
+            '</div>' +
+            '<div class="tags">' +
+              (typeTag ? '<span class="tag tag-gray">' + typeTag.replace(/_/g, ' ') + '</span>' : '') +
+              (rating ? '<span class="tag tag-default">★ ' + rating + ' ' + reviews + '</span>' : '') +
+              (price ? '<span class="tag tag-default">' + price + '</span>' : '') +
+              (isOpen === true ? '<span class="tag tag-green">Open now</span>' : '') +
+              (isOpen === false ? '<span class="tag tag-red">Closed</span>' : '') +
+            '</div>' +
+            '<div class="card-actions">' +
+              '<a class="maps-link" href="' + mapsUrl + '" target="_blank">View on Google Maps →</a>' +
+              '<button class="fav-btn ' + (isFav ? 'active' : '') + '" onclick="toggleFav(\'' + p.place_id + '\', \'' + p.name.replace(/'/g, "\\'") + '\', \'' + (p.vicinity || '').replace(/'/g, "\\'") + '\')" title="Save to favorites">♥</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      container.appendChild(card);
+    });
+  }
+
+  // Map view
+  function renderMapView(results, center) {
+    const mapDiv = document.getElementById('map-view');
+    if (!displayMap) {
+      displayMap = new google.maps.Map(mapDiv, { center, zoom: 14, styles: [{ featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] }] });
+    } else {
+      displayMap.setCenter(center);
+      displayMap.setZoom(14);
+    }
+
+    clearMarkers();
+
+    // User location marker
+    if (userLatLng) {
+      new google.maps.Marker({ position: userLatLng, map: displayMap, title: 'You are here', icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: '#C8783A', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2 } });
+    }
+
+    results.forEach((p, i) => {
+      const marker = new google.maps.Marker({
+        position: p.geometry.location,
+        map: displayMap,
+        title: p.name,
+        label: { text: String(i + 1), color: '#fff', fontWeight: '600', fontSize: '12px' },
+        icon: { path: google.maps.SymbolPath.CIRCLE, scale: 16, fillColor: '#C8783A', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2 }
+      });
+
+      const info = new google.maps.InfoWindow({
+        content: '<div style="font-family:DM Sans,sans-serif;padding:4px 2px;min-width:160px;">' +
+          '<strong style="font-size:14px;">' + p.name + '</strong>' +
+          '<div style="font-size:12px;color:#7A6E65;margin-top:2px;">' + (p.vicinity || '') + '</div>' +
+          (p.rating ? '<div style="font-size:12px;margin-top:4px;">★ ' + p.rating.toFixed(1) + '</div>' : '') +
+          '</div>'
+      });
+
+      marker.addListener('click', () => {
+        markers.forEach(m => m._info && m._info.close());
+        info.open(displayMap, marker);
+      });
+
+      marker._info = info;
+      markers.push(marker);
+    });
+  }
+
+  function clearMarkers() { markers.forEach(m => m.setMap(null)); markers = []; }
+
+  function switchView(view) {
+    const listBtn = document.getElementById('list-btn');
+    const mapBtn = document.getElementById('map-btn');
+    const results = document.getElementById('results');
+    const mapView = document.getElementById('map-view');
+
+    if (view === 'map') {
+      results.style.display = 'none';
+      mapView.classList.add('visible');
+      listBtn.classList.remove('active');
+      mapBtn.classList.add('active');
+      if (displayMap) google.maps.event.trigger(displayMap, 'resize');
+    } else {
+      results.style.display = 'flex';
+      mapView.classList.remove('visible');
+      listBtn.classList.add('active');
+      mapBtn.classList.remove('active');
+    }
+  }
+
+  // Favorites
+  function toggleFav(place_id, name, vicinity) {
+    const idx = favorites.findIndex(f => f.place_id === place_id);
+    if (idx >= 0) {
+      favorites.splice(idx, 1);
+    } else {
+      favorites.push({ place_id, name, vicinity });
+    }
+    localStorage.setItem('restaurant-favs', JSON.stringify(favorites));
+    renderFavorites();
+    // Update heart button
+    renderCards(currentResults);
+  }
+
+  function clearFavorites() {
+    favorites = [];
+    localStorage.setItem('restaurant-favs', JSON.stringify(favorites));
+    renderFavorites();
+    if (currentResults.length) renderCards(currentResults);
+  }
+
+  function renderFavorites() {
+    const section = document.getElementById('fav-section');
+    const list = document.getElementById('fav-list');
+    if (favorites.length === 0) { section.classList.remove('visible'); return; }
+    section.classList.add('visible');
+    list.innerHTML = '';
+    favorites.forEach(f => {
+      const mapsUrl = 'https://www.google.com/maps/place/?q=place_id:' + f.place_id;
+      const item = document.createElement('div');
+      item.className = 'fav-item';
+      item.innerHTML =
+        '<div>' +
+          '<div class="fav-item-name">' + f.name + '</div>' +
+          '<div class="fav-item-addr">' + f.vicinity + '</div>' +
+        '</div>' +
+        '<div style="display:flex;gap:8px;align-items:center;">' +
+          '<a href="' + mapsUrl + '" target="_blank" style="font-size:12px;color:var(--accent);text-decoration:none;">Maps →</a>' +
+          '<button class="fav-remove" onclick="toggleFav(\'' + f.place_id + '\', \'' + f.name.replace(/'/g, "\\'") + '\', \'' + f.vicinity.replace(/'/g, "\\'") + '\')">×</button>' +
+        '</div>';
+      list.appendChild(item);
+    });
+  }
+</script>
+
+</body>
+</html>
